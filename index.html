@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where the money grew since 2020</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
+<style>
+:root{--bg:#fff;--ink:#14213d;--line:#d9dee8;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#101a30;--ink:#eef1f7;--line:#2e3a57;color-scheme:dark}}
+body{margin:0 auto;max-width:1000px;padding:24px 16px;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif}
+h1{font-size:clamp(1.6rem,5vw,2.6rem);line-height:1.1;margin:0 0 4px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;align-items:center}
+button,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+button{cursor:pointer}
+#assets button{border-width:0 0 4px;border-radius:0;text-align:left}
+#assets button[aria-pressed=false]{opacity:.4}
+#assets b{display:block;font-size:1.4rem}
+#chart{height:460px}
+small{display:block}
+</style>
+</head>
+<body>
+<h1>Where the money grew</h1>
+<p id="status">Loading prices…</p>
+<div class="row" id="ranges"></div>
+<div class="row"><label>From <input type="date" id="from"></label><label>To <input type="date" id="to"></label></div>
+<div class="row" id="assets"></div>
+<div id="chart"></div>
+<small>Growth is measured from the “From” date. House prices are monthly and published about two months late. Excludes rent, fees and tax. Not financial advice. Contains HM Land Registry data © Crown copyright and database right, licensed under the Open Government Licence v3.0. Bank Rate from the Bank of England. Market data from Yahoo Finance.</small>
+<script>
+const colours=["#d1495b","#2a7de1","#d99a00","#2a9d6f","#8e5bd9","#7a8699"];
+const $=id=>document.getElementById(id), off=new Set();
+const START="2020-01-01";
+let data;
+
+function draw(){
+  const from=$("from").value, to=$("to").value, traces=[];
+  $("assets").replaceChildren();
+  Object.entries(data.series).forEach(([name,s],i)=>{
+    let base=0;
+    while(base+1<s.dates.length && s.dates[base+1]<=from) base++;
+    const rate=name==="Bank Rate", x=[],y=[];
+    for(let j=base;j<s.dates.length && s.dates[j]<=to;j++){
+      x.push(s.dates[j]<from?from:s.dates[j]);
+      y.push(rate?s.values[j]:(s.values[j]/s.values[base]-1)*100);
+    }
+    if(rate&&y.length){x.push(to);y.push(y.at(-1))}  // the rate holds until it changes
+    const last=y.length?(rate?y.at(-1).toFixed(2)+"%":(y.at(-1)>=0?"+":"")+y.at(-1).toFixed(1)+"%"):"no data";
+    const b=document.createElement("button");
+    b.style.borderColor=colours[i];
+    b.setAttribute("aria-pressed",!off.has(name));
+    b.innerHTML=`${rate?"Bank Rate (right scale)":name}<b>${last}</b>`;
+    b.onclick=()=>{off.has(name)?off.delete(name):off.add(name);draw()};
+    $("assets").append(b);
+    if(!off.has(name)) traces.push({x,y,name,mode:"lines",line:{color:colours[i],width:2,shape:i===0||rate?"hv":"linear",dash:rate?"dash":"solid"},yaxis:rate?"y2":"y",hovertemplate:rate?"%{y:.2f}%":"%{y:.1f}%"});
+  });
+  const css=getComputedStyle(document.documentElement);
+  const grid=css.getPropertyValue("--line");
+  Plotly.react("chart",traces,{paper_bgcolor:"rgba(0,0,0,0)",plot_bgcolor:"rgba(0,0,0,0)",
+    font:{color:css.getPropertyValue("--ink")},margin:{l:55,r:45,t:10,b:40},showlegend:false,hovermode:"x unified",
+    hoverlabel:{bgcolor:css.getPropertyValue("--bg")},
+    xaxis:{gridcolor:grid},yaxis:{ticksuffix:"%",gridcolor:grid,zerolinecolor:css.getPropertyValue("--ink")},
+    yaxis2:{overlaying:"y",side:"right",ticksuffix:"%",rangemode:"tozero",showgrid:false}},
+    {responsive:true,displayModeBar:false});
+}
+
+fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+  data=d;
+  const end=d.updated, hpi=d.series["England house price"].dates.at(-1);
+  $("status").textContent=`Percentage growth. Updated ${end}. House prices run to ${hpi.slice(0,7)}.`;
+  $("from").min=$("to").min=START; $("from").max=$("to").max=end;
+  $("from").value=START; $("to").value=end;
+  $("from").onchange=$("to").onchange=draw;
+  [["Since 2020",0],["5 years",5],["3 years",3],["1 year",1]].forEach(([label,years])=>{
+    const b=document.createElement("button");
+    b.textContent=label;
+    b.onclick=()=>{
+      const t=new Date(end); t.setUTCFullYear(t.getUTCFullYear()-years);
+      $("from").value=years?t.toISOString().slice(0,10):START; $("to").value=end; draw();
+    };
+    $("ranges").append(b);
+  });
+  draw();
+}).catch(()=>{$("status").textContent="Prices couldn’t load. Check that the update has run on GitHub, then refresh."});
+</script>
+</body>
+</html>
